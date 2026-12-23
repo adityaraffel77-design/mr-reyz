@@ -7,7 +7,7 @@ canvas{width:100vw;height:100vh;height:100dvh;display:block}
 #go{position:fixed;inset:0;margin:auto;width:220px;height:64px;border:0;border-radius:32px;background:#fff;color:#123;font-size:18px;font-weight:700}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;text-align:center;text-shadow:0 1px 4px #000}
 </style></head><body>
-<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v10: izinkan kamera dan mikrofon.</div>
+<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v11: izinkan kamera dan mikrofon.</div>
 <video id="v" playsinline muted hidden></video>
 <script>onerror=(m,f,l)=>{document.getElementById('msg').textContent='Error: '+m+' (baris '+l+')'}</script>
 <script>
@@ -60,10 +60,73 @@ function hitung(q){
   const h=o=='+'||o=='tambah'?a+b:o=='-'||o=='kurang'?a-b:['x','*','×','kali'].includes(o)?a*b:b?a/b:null;
   return h===null?'Nggak bisa dibagi nol':'Hasilnya '+Math.round(h*1000)/1000;
 }
+// kata kunci | jawaban / jawaban lain
+const KAMUS=`
+selamat pagi|Pagi bos, jangan lupa sarapan/Pagi, semangat hari ini
+selamat siang|Siang bos, udah makan belum?
+selamat sore|Sore bos, waktunya santai
+selamat malam,met malam|Malam bos, jangan begadang ya
+assalamualaikum|Waalaikumsalam bos
+lagi apa,lagi ngapain|Lagi nungguin lo ngomong/Lagi ngeliatin lewat kamera
+udah makan,sudah makan|Gue makannya listrik. Lo udah makan?
+lapar,laper|Makan dulu sana, jangan ditahan
+haus|Minum air putih dulu bos
+ngantuk|Tidur aja, besok lanjut lagi
+capek,lelah|Istirahat bentar, lo udah kerja keras
+bosan,bosen,gabut|Coba mode gambar, atau minta tebak-tebakan
+sedih,galau|Gue dengerin. Coba cerita juga ke orang yang lo percaya
+senang,seneng,bahagia|Ikut seneng dengernya
+marah,kesel,kesal|Tarik napas dulu pelan-pelan bos
+sakit|Kasih tau orang tua atau orang dewasa di rumah ya
+takut|Tenang, cari orang rumah kalau masih takut
+umur|Gue baru lahir pas APK ini dibuild
+rumah lo,tinggal di mana|Gue tinggal di HP lo
+pencipta,yang buat,yang bikin|Yang bikin gue lo sama Claude
+pacar,jomblo|Gue asisten, setianya sama baterai
+sayang,cinta|Makasih, gue seneng bisa bantu
+pintar,keren,hebat,mantap|Hehe makasih bos
+bodoh,tolol,goblok,bego|Sabar bos, gue masih belajar
+anjir,anjay,wkwk,haha|Wkwk ada apa nih
+tebak,teka teki|Apa yang makin diisi makin ringan? Balon gas/Punya gigi tapi nggak bisa gigit, apa? Sisir/Makin diambil makin besar, apa? Lubang
+pantun|Jalan jalan ke kota Blitar, jangan lupa beli sukun. Kalau kamu ingin pintar, belajar yang tekun
+semangat,motivasi|Pelan pelan aja, yang penting jalan terus
+belajar,pr,tugas|Kerjain sedikit dulu, 10 menit aja, nanti keterusan
+sekolah|Semangat sekolahnya bos
+matematika|Sebut aja hitungannya, misalnya 25 kali 4
+ibu kota indonesia|Secara resmi masih Jakarta, sementara Nusantara lagi disiapkan
+presiden|Gue offline, jadi info kayak gitu bisa udah basi. Cek berita ya
+kemerdekaan|Indonesia merdeka 17 Agustus 1945
+pancasila|Ada lima sila: Ketuhanan, Kemanusiaan, Persatuan, Kerakyatan, dan Keadilan
+planet|Merkurius, Venus, Bumi, Mars, Yupiter, Saturnus, Uranus, Neptunus
+matahari|Matahari itu bintang paling deket sama Bumi
+bulan|Bulan nggak punya cahaya sendiri, cuma mantulin sinar matahari
+roblox|Roblox seru tuh. Lagi bikin game apa?
+game,main|Main boleh, inget waktu ya
+musik,lagu,nyanyi|Gue nggak bisa nyanyi, takut HP lo minta diservis
+film,kartun|Gue belum bisa nonton, ceritain dong
+kucing|Meong. Kucing emang lucu
+hujan|Jangan lupa payung kalau keluar
+panas|Banyakin minum air putih
+baterai|Kalau baterai tipis, colok dulu. Kamera sama VR boros
+vr|Bilang mode VR, terus masukin HP ke box
+dadah,bye,sampai jumpa|Dadah bos, sampai nanti
+maaf|Santai, nggak apa apa
+iya,oke,siap|Siip
+nggak,enggak,tidak|Oke deh
+`.trim().split('\n').map(b=>b.split('|'));
+const acak=a=>a[Math.random()*a.length|0];
+let ajaran={};try{ajaran=JSON.parse(localStorage.getItem('ajar'))||{}}catch(e){}
+function kamus(q){
+  const ada=k=>new RegExp('(^|\\W)'+k.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|\\W)').test(q);
+  const k=Object.keys(ajaran).find(ada);if(k)return ajaran[k];
+  const e=KAMUS.find(([w])=>w.split(',').some(ada));
+  return e?acak(e[1].split('/')):null;
+}
 function answer(t){
   const q=t.toLowerCase(),has=(...k)=>k.some(w=>q.includes(w)),kata=(...k)=>k.some(w=>new RegExp('\\b'+w+'\\b').test(q));
-  const h=hitung(q);
-  if(has('tampilkan menu','buka menu')){menu=true;say('Siap')}
+  const h=hitung(q),ajar=q.match(/^kalau (?:aku|gue|saya) bilang (.+?) (?:jawab|bilang) (.+)$/);
+  if(ajar){ajaran[ajar[1]]=ajar[2];try{localStorage.setItem('ajar',JSON.stringify(ajaran))}catch(e){}say('Oke, udah gue inget')}
+  else if(has('tampilkan menu','buka menu')){menu=true;say('Siap')}
   else if(has('tutup menu','sembunyikan menu')){menu=false;draw=false;win=null;say('Siap')}
   else if(has('hapus gambar')){ix.clearRect(0,0,W,H);say('Gambar dihapus')}
   else if(has('mode gambar')){menu=true;if(!draw)open('Gambar');say('Mode gambar aktif')}
@@ -78,6 +141,7 @@ function answer(t){
   }
   else if(has('tanggal','hari apa'))say(new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
   else if(has('jam berapa','pukul berapa'))say('Sekarang jam '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}));
+  else if(kamus(q))say(kamus(q));
   else if(has('apa kabar'))say('Baik dong, lo gimana?');
   else if(has('siapa','nama kamu','nama lo'))say('Gue Jarvis, asisten lo');
   else if(has('makasih','terima kasih'))say('Sama-sama bos');
