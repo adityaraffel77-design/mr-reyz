@@ -22,7 +22,7 @@ jobs:
           android {
             namespace 'com.reyz.mr'
             compileSdk 34
-            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 6; versionName '6.0' }
+            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 8; versionName '8.0' }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -99,11 +99,64 @@ jobs:
                   js2("say('Foto tersimpan di galeri')");
                 } catch (Exception e) { js2("say('Foto gagal disimpan')"); }
               }
+              @JavascriptInterface public void mic() { runOnUiThread(() -> startMic()); }
               @JavascriptInterface public boolean busy() { return hearing || tts.isSpeaking(); }
               @JavascriptInterface public void speak(String t) { if (ready) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "r"); else pending = t; }
               @JavascriptInterface public void listen() { hearing = true; runOnUiThread(() -> startListening()); }
             }
+            volatile boolean active, wantMic;
+            void status(String t) { js2("status_mic(" + org.json.JSONObject.quote(t) + ")"); }
+            void startMic() {
+              wantMic = true;
+              if (active) return;
+              active = true;
+              new Thread(() -> {
+                android.media.AudioRecord a = null;
+                try {
+                  int min = android.media.AudioRecord.getMinBufferSize(16000, 16, 2);
+                  a = new android.media.AudioRecord(1, 16000, 16, 2, Math.max(min, 8192));
+                  a.startRecording();
+                  if (a.getRecordingState() != 3) throw new IllegalStateException("mic dipakai aplikasi lain");
+                  java.util.ArrayDeque<byte[]> q = new java.util.ArrayDeque<>();
+                  boolean talk = false; int quiet = 0, tick = 0; double floor = 300;
+                  while (active) {
+                    byte[] b = new byte[4096];
+                    int n = a.read(b, 0, b.length);
+                    if (n <= 0) throw new IllegalStateException("kode baca " + n);
+                    double sum = 0;
+                    for (int i = 0; i + 1 < n; i += 2) { short v = (short) ((b[i] & 255) | (b[i + 1] << 8)); sum += (double) v * v; }
+                    double vol = Math.sqrt(sum / (n / 2));
+                    boolean loud = vol > Math.max(500, floor * 3);
+                    q.add(java.util.Arrays.copyOf(b, n));
+                    if (!talk) {
+                      floor = floor * 0.95 + vol * 0.05;
+                      if (++tick % 8 == 0) status("\uD83C\uDFA4 Ngomong aja");
+                      if (loud) { talk = true; quiet = 0; status("\uD83D\uDD34 Lagi dengerin..."); }
+                      else if (q.size() > 4) q.poll();
+                      continue;
+                    }
+                    quiet = loud ? 0 : quiet + 1;
+                    if (quiet > 8 || q.size() > 90) {
+                      if (q.size() - quiet > 5) js2("suara('" + wav(q) + "')");
+                      q.clear(); talk = false;
+                    }
+                  }
+                } catch (Exception e) { status("Mikrofon gagal: " + e.getMessage()); }
+                finally { if (a != null) a.release(); active = false; }
+              }).start();
+            }
+            String wav(java.util.ArrayDeque<byte[]> q) {
+              int len = 0; for (byte[] b : q) len += b.length;
+              java.nio.ByteBuffer o = java.nio.ByteBuffer.allocate(44 + len).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+              o.put("RIFF".getBytes()).putInt(36 + len).put("WAVEfmt ".getBytes()).putInt(16).putShort((short) 1).putShort((short) 1)
+               .putInt(16000).putInt(32000).putShort((short) 2).putShort((short) 16).put("data".getBytes()).putInt(len);
+              for (byte[] b : q) o.put(b);
+              return android.util.Base64.encodeToString(o.array(), android.util.Base64.NO_WRAP);
+            }
+            protected void onPause() { active = false; super.onPause(); }
+            protected void onResume() { super.onResume(); if (wantMic) startMic(); }
             void startListening() {
+              if (!SpeechRecognizer.isRecognitionAvailable(this)) { hearing = false; status("Layanan suara Google belum aktif"); return; }
               if (rec != null) rec.destroy();
               tts.stop();
               rec = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
@@ -113,8 +166,8 @@ jobs:
                   String t = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).get(0);
                   js("answer(" + org.json.JSONObject.quote(t) + ")");
                 }
-                public void onError(int e) { hearing = false; if (e != 6 && e != 7) note("Mikrofon error kode " + e); }
-                public void onReadyForSpeech(Bundle p) {}
+                public void onError(int e) { hearing = false; if (e != 6 && e != 7) status("Mikrofon error kode " + e); }
+                public void onReadyForSpeech(Bundle p) { status("\uD83C\uDFA4 Ngomong aja"); }
                 public void onBeginningOfSpeech() {}
                 public void onRmsChanged(float v) {}
                 public void onBufferReceived(byte[] d) {}
