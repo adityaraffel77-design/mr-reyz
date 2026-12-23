@@ -7,7 +7,7 @@ canvas{width:100vw;height:100vh;height:100dvh;display:block}
 #go{position:fixed;inset:0;margin:auto;width:220px;height:64px;border:0;border-radius:32px;background:#fff;color:#123;font-size:18px;font-weight:700}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;text-align:center;text-shadow:0 1px 4px #000}
 </style></head><body>
-<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v7: izinkan kamera dan mikrofon.</div>
+<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v8: izinkan kamera dan mikrofon.</div>
 <video id="v" playsinline muted hidden></video>
 <script>onerror=(m,f,l)=>{document.getElementById('msg').textContent='Error: '+m+' (baris '+l+')'}</script>
 <script>
@@ -32,16 +32,40 @@ function teks(t){
   const y=H/2-L.length*13;box(W*.06,y-12,W*.88,L.length*26+24,16,'#0f172acc');
   x.fillStyle='#fff';L.forEach((l,i)=>x.fillText(l,W/2,y+13+i*26,W*.84));
 }
-function listen(){
-  if(window.Android)return Android.listen();
-  const R=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!R||hearing)return;
-  const rec=new R();rec.lang='id-ID';hearing=true;
-  rec.onresult=e=>answer(e.results[0][0].transcript);
-  rec.onend=()=>{hearing=false;next=Math.max(next,Date.now()+800)};
-  rec.start();
+let mic='',ac=null;
+async function dengar(){
+  if(ac)return;
+  try{
+    const st=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    ac=new (window.AudioContext||window.webkitAudioContext)({sampleRate:16000});await ac.resume();
+    const src=ac.createMediaStreamSource(st),pr=ac.createScriptProcessor(2048,1,1);
+    let buf=[],bicara=false,diam=0,dasar=.01;
+    pr.onaudioprocess=e=>{
+      if(thinking){buf=[];bicara=false;mic='Mikir...';return}
+      const d=new Float32Array(e.inputBuffer.getChannelData(0));
+      const vol=Math.sqrt(d.reduce((a,b)=>a+b*b,0)/d.length),keras=vol>Math.max(.015,dasar*3);
+      buf.push(d);
+      if(!bicara){
+        mic='🎤 Ngomong aja';dasar=dasar*.95+vol*.05;
+        if(keras){bicara=true;diam=0}else if(buf.length>4)buf.shift();
+        return;
+      }
+      mic='🔴 Lagi dengerin...';diam=keras?0:diam+1;
+      if(diam>8||buf.length>90){const data=buf;buf=[];bicara=false;if(data.length-diam>5)ai(wav(data,ac.sampleRate))}
+    };
+    src.connect(pr);pr.connect(ac.destination);
+  }catch(e){mic='Mikrofon gagal: '+e.name}
 }
-const busyVoice=()=>window.Android?Android.busy():hearing||window.speechSynthesis&&speechSynthesis.speaking;
+addEventListener('pointerdown',()=>ac&&ac.resume());
+function wav(list,rate){
+  const n=list.reduce((a,b)=>a+b.length,0),v=new DataView(new ArrayBuffer(44+n*2));
+  const tulis=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  tulis(0,'RIFF');v.setUint32(4,36+n*2,true);tulis(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);tulis(36,'data');v.setUint32(40,n*2,true);
+  let o=44;list.forEach(b=>b.forEach(y=>{v.setInt16(o,Math.max(-1,Math.min(1,y))*32767,true);o+=2}));
+  const u=new Uint8Array(v.buffer);let t='';for(let i=0;i<u.length;i+=8192)t+=String.fromCharCode(...u.subarray(i,i+8192));
+  return btoa(t);
+}
 function askKey(){
   const k=prompt('Tempel API key Gemini (disimpan cuma di HP ini)');
   if(k)store.set(k.trim());
@@ -52,34 +76,38 @@ function frame(){
   c.getContext('2d').drawImage(v,0,0,c.width,c.height);
   return c.toDataURL('image/jpeg',.6).split(',')[1];
 }
-async function ai(t){
-  const key=store.get();if(!key)return say('API key belum diisi. Bilang, ganti kunci');
+async function ai(suara){
+  const key=store.get();if(!key){askKey();return}
   thinking=true;
-  const parts=[{text:t}],img=frame();if(img)parts.push({inline_data:{mime_type:'image/jpeg',data:img}});
+  const parts=[{inline_data:{mime_type:'audio/wav',data:suara}}],img=frame();if(img)parts.push({inline_data:{mime_type:'image/jpeg',data:img}});
   try{
     const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
       headers:{'Content-Type':'application/json','x-goog-api-key':key},
-      body:JSON.stringify({system_instruction:{parts:[{text:'Kamu Jarvis, asisten suara. Jawab bahasa Indonesia santai, maksimal 3 kalimat, tanpa markdown. Gambar adalah tampilan kamera saat ini, pakai hanya kalau relevan. Waktu sekarang: '+new Date().toString()}]},contents:[...chat,{role:'user',parts}]})});
-    if(!res.ok)say(res.status==429?'Kuota gratis lagi habis, coba nanti':'AI error kode '+res.status);
-    else{
-      const out=(await res.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'Gue nggak bisa jawab itu';
-      chat.push({role:'user',parts:[{text:t}]},{role:'model',parts:[{text:out}]});chat=chat.slice(-10);
-      say(out);
+      body:JSON.stringify({system_instruction:{parts:[{text:'Kamu Jarvis. Audio berisi ucapan pengguna. Balas JSON {"dengar":"isi ucapannya","jawab":"jawaban bahasa Indonesia santai, maksimal 3 kalimat, tanpa markdown"}. Kalau audionya cuma bising tanpa ucapan, isi keduanya kosong. Gambar adalah tampilan kamera, pakai kalau relevan. Waktu sekarang: '+new Date()}]},contents:[...chat,{role:'user',parts}],generationConfig:{responseMimeType:'application/json'}})});
+    if(!res.ok){
+      say(res.status==429?'Kuota gratis habis, tunggu sebentar':'AI error '+res.status+': '+((await res.json().catch(()=>({}))).error?.message||'').slice(0,100));
+      if(res.status==401||res.status==403||res.status==400)askKey();
+    }else{
+      const o=JSON.parse((await res.json()).candidates[0].content.parts.map(p=>p.text||'').join(''));
+      if(o.dengar){
+        chat.push({role:'user',parts:[{text:o.dengar}]},{role:'model',parts:[{text:o.jawab||'Oke'}]});chat=chat.slice(-10);
+        answer(o.dengar,o.jawab);
+      }
     }
-  }catch(e){say('Internet lagi bermasalah')}
+  }catch(e){say('Gagal: '+e.message)}
   thinking=false;
 }
-function answer(t){
+function answer(t,jawab){
   const q=t.toLowerCase(),has=(...k)=>k.some(w=>q.includes(w));
   if(has('tampilkan menu','buka menu')){menu=true;say('Siap')}
   else if(has('tutup menu','sembunyikan menu')){menu=false;draw=false;win=null;say('Siap')}
-  else if(has('ganti kunci')){askKey();say('Oke')}
+  else if(has('ganti kunci'))askKey();
   else if(has('hapus gambar')){ix.clearRect(0,0,W,H);say('Gambar dihapus')}
   else if(has('mode gambar')){menu=true;if(!draw)open('Gambar');say('Mode gambar aktif')}
-  else if(has('ambil foto')){open('Foto');null}
+  else if(has('ambil foto'))open('Foto');
   else if(has('mode vr')){open('VR');say('Siap')}
   else if(has('ganti kamera')){open('Kamera');say('Kamera diganti')}
-  else ai(t);
+  else say(jawab||'Gue belum nangkep');
 }
 function size(){W=sc.width=ink.width=Math.min(innerWidth,720);H=sc.height=ink.height=Math.round(W*innerHeight/innerWidth);view.width=W;view.height=H}
 addEventListener('resize',size);size();
@@ -101,7 +129,7 @@ addEventListener('unhandledrejection',e=>{$('msg').textContent='Error: '+(e.reas
 $('go').onclick=async()=>{
   if(window.Android&&!Android.busy){$('msg').textContent='apk.yml masih versi lama. Ganti pakai yang terbaru, lalu build ulang.';return}
   if(!store.get())askKey();
-  if(!talking){talking=true;say('Halo bos, gue siap');setInterval(()=>{if(!thinking&&Date.now()>next&&!busyVoice())listen()},700)}
+  if(!talking){talking=true;say('Halo bos, ngomong aja');dengar()}
   $('go').hidden=true;$('msg').textContent='Memuat pelacak tangan...';
   try{await camera()}catch(e){$('go').hidden=false;$('msg').textContent='Kamera gagal: '+e.name+'. Cek izin kamera.';return}
   let busy=false,hands=null;
@@ -216,6 +244,7 @@ function render(){
     x.fillStyle='#2bff6a';tangan.flat().forEach(p=>{x.beginPath();x.arc(p.x,p.y,4,0,7);x.fill()});
     x.beginPath();x.arc(cur.x,cur.y,pinch?8:14,0,7);x.strokeStyle=pinch?'#2bff6a':'#fff';x.lineWidth=3;x.stroke();
   }
+  if(mic)text(mic,W/2,H-105-Math.min(64,(W-40)/5-8),14);
   if(Date.now()<replyEnd)teks(reply);
   vx.fillStyle='#000';vx.fillRect(0,0,W,H);
   if(vr){const h=H/2;vx.drawImage(sc,0,(H-h)/2,W/2,h);vx.drawImage(sc,W/2,(H-h)/2,W/2,h)}

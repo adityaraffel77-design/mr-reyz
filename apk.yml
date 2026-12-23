@@ -22,7 +22,7 @@ jobs:
           android {
             namespace 'com.reyz.mr'
             compileSdk 34
-            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 5; versionName '5.0' }
+            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 6; versionName '6.0' }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -30,6 +30,7 @@ jobs:
             <uses-permission android:name="android.permission.CAMERA"/>
             <uses-permission android:name="android.permission.RECORD_AUDIO"/>
             <uses-permission android:name="android.permission.INTERNET"/>
+            <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
             <queries>
               <intent><action android:name="android.speech.RecognitionService"/></intent>
               <intent><action android:name="android.intent.action.TTS_SERVICE"/></intent>
