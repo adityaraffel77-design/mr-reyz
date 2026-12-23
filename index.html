@@ -7,7 +7,7 @@ canvas{width:100vw;height:100vh;height:100dvh;display:block}
 #go{position:fixed;inset:0;margin:auto;width:220px;height:64px;border:0;border-radius:32px;background:#fff;color:#123;font-size:18px;font-weight:700}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;text-align:center;text-shadow:0 1px 4px #000}
 </style></head><body>
-<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v5: izinkan kamera dan mikrofon.</div>
+<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v6: izinkan kamera dan mikrofon.</div>
 <video id="v" playsinline muted hidden></video>
 <script>onerror=(m,f,l)=>{document.getElementById('msg').textContent='Error: '+m+' (baris '+l+')'}</script>
 <script>
@@ -16,14 +16,14 @@ let mem=null;
 const store={get(){try{return localStorage.getItem('gk')||mem}catch(e){return mem}},set(k){mem=k;try{localStorage.setItem('gk',k)}catch(e){}}};
 const $=id=>document.getElementById(id),v=$('v'),view=$('c'),vx=view.getContext('2d');
 const sc=document.createElement('canvas'),x=sc.getContext('2d'),ink=document.createElement('canvas'),ix=ink.getContext('2d');
-const apps=[['✏️','Gambar','#e53950'],['🕒','Jam','#19b5e0'],['📷','Foto','#e0a526'],['🥽','VR','#5b4bd6'],['🔄','Kamera','#3a9d5d'],['🎙️','Jarvis','#0e7490']];
+const apps=[['✏️','Gambar','#e53950'],['🕒','Jam','#19b5e0'],['📷','Foto','#e0a526'],['🥽','VR','#5b4bd6'],['🔄','Kamera','#3a9d5d']];
 const colors=['#ffffff','#ff3b5c','#ffd23f','#3ddc84','#3da5ff'];
 let W,H,face='environment',stream,pts=null,pinch=false,cur=null,was=false,drag=null,last=null;
 let draw=false,vr=false,win=null,color=colors[1],hits=[];
 
 let seen=[],reply='',replyEnd=0;
 const nama={person:'orang',bicycle:'sepeda',car:'mobil',motorcycle:'motor',bus:'bus',truck:'truk',cat:'kucing',dog:'anjing',bird:'burung',chicken:'ayam',backpack:'tas ransel',umbrella:'payung',handbag:'tas',suitcase:'koper',ball:'bola','sports ball':'bola',bottle:'botol','wine glass':'gelas',cup:'gelas',fork:'garpu',knife:'pisau',spoon:'sendok',bowl:'mangkuk',banana:'pisang',apple:'apel',orange:'jeruk',chair:'kursi',couch:'sofa','potted plant':'tanaman pot',bed:'kasur','dining table':'meja',toilet:'toilet',tv:'TV',laptop:'laptop',mouse:'mouse',remote:'remot',keyboard:'keyboard','cell phone':'HP',microwave:'microwave',oven:'oven',sink:'wastafel',refrigerator:'kulkas',book:'buku',clock:'jam',vase:'vas',scissors:'gunting','teddy bear':'boneka',toothbrush:'sikat gigi'};
-let menu=false,thinking=false,hearing=false,next=0,chat=[];
+let menu=true,thinking=false,hearing=false,next=0,chat=[];
 function say(t){
   reply=t;replyEnd=Date.now()+5000;next=Date.now()+1500;
   if(window.Android)Android.speak(t);
@@ -184,7 +184,7 @@ function render(){
     box(a,Math.max(0,p.y-24),n.length*9+20,22,8,'#0e7490');text(n,a+(n.length*9+20)/2,Math.max(0,p.y-24)+11,14);
   });
   x.drawImage(ink,0,0);ui();
-  if(menu&&Date.now()<replyEnd){box(12,24,W-24,44,14,'#0f172ad9');x.font='600 15px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.fillText(reply,W/2,46,W-44)}
+  if(false){box(12,24,W-24,44,14,'#0f172ad9');x.font='600 15px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.fillText(reply,W/2,46,W-44)}
   const down=pinch&&cur;
   if(down&&!was){
     const h=[...hits].reverse().find(h=>inside(cur,h));
