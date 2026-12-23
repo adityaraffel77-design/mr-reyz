@@ -7,7 +7,7 @@ canvas{width:100vw;height:100vh;height:100dvh;display:block}
 #go{position:fixed;inset:0;margin:auto;width:220px;height:64px;border:0;border-radius:32px;background:#fff;color:#123;font-size:18px;font-weight:700}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;text-align:center;text-shadow:0 1px 4px #000}
 </style></head><body>
-<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v15: izinkan kamera dan mikrofon.</div>
+<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v16: izinkan kamera dan mikrofon.</div>
 <video id="v" playsinline muted hidden></video>
 <script>onerror=(m,f,l)=>{document.getElementById('msg').textContent='Error: '+m+' (baris '+l+')'}</script>
 <script>
@@ -125,7 +125,9 @@ function kamus(q){
 function answer(t){
   const q=t.toLowerCase(),has=(...k)=>k.some(w=>q.includes(w)),kata=(...k)=>k.some(w=>new RegExp('\\b'+w+'\\b').test(q));
   const h=hitung(q),ajar=q.match(/^kalau (?:aku|gue|saya) bilang (.+?) (?:jawab|bilang) (.+)$/);
-  if(has('tangan biasa','matikan hologram')){robot=false;say('Hologram mati')}
+  if(has('simpan pistol','matikan pistol')){pistol=false;say('Pistol disimpan')}
+  else if(has('pistol','nembak','tembak')){if(!pistol){pistol=true;skor=0;draw=false;win=null}else tembak();say('Cubit buat nembak')}
+  else if(has('tangan biasa','matikan hologram')){robot=false;say('Hologram mati')}
   else if(has('hologram','tangan robot','iron man')){robot=true;mulaiRobot=Date.now();say('Hologram tangan robot aktif')}
   else if(ajar){ajaran[ajar[1]]=ajar[2];try{localStorage.setItem('ajar',JSON.stringify(ajaran))}catch(e){}say('Oke, udah gue inget')}
   else if(has('tampilkan menu','buka menu')){menu=true;say('Siap')}
@@ -289,6 +291,57 @@ function tombol(ikon,label,cx,cy,d,warna,fn){
   hit(cx-d/2,cy-d/2,d,d,fn);
 }
 const panel=t=>({t,x:null,y:null});
+let pistol=false,peluru=[],target=[],skor=0,tendang=0,ledakan=[];
+// balok: x depan, y bawah, z samping
+const BALOK=[[-.5,.7,-.25,.08,.14,'#1d4ed8'],[-.55,.8,.08,.26,.11,'#e2e8f0'],[.8,1.25,-.18,.02,.07,'#0f172a'],[1.2,1.32,-.22,.06,.1,'#38bdf8'],[-.45,-.08,.26,.95,.1,'#0f172a'],[.02,.38,.42,.5,.03,'#38bdf8'],[-.3,.5,-.34,-.25,.05,'#38bdf8']];
+const MUKA=[[[0,1,3,2],.55],[[4,6,7,5],1],[[0,4,5,1],1.2],[[2,3,7,6],.5],[[0,2,6,4],.65],[[1,5,7,3],.85]];
+function warnai(h,k){const n=parseInt(h.slice(1),16),f=c=>Math.min(255,c*k|0);return`rgb(${f(n>>16)},${f(n>>8&255)},${f(n&255)})`}
+function posisiPistol(){
+  if(pts)return{x:pts[5].x,y:pts[5].y,a:Math.atan2(pts[5].y-pts[0].y,pts[5].x-pts[0].x),u:Math.max(50,dist(pts[0],pts[9]))};
+  return{x:W*.62,y:H*.66,a:-2.2,u:Math.min(W,H)*.2};
+}
+function gambarPistol(g){
+  const kiri=Math.cos(g.a)<0?-1:1,c=Math.cos(g.a),sn=Math.sin(g.a);
+  const proj=(px,py,pz)=>{
+    const X=px*.95+pz*.32,Z=pz*.95-px*.32,Y=py*.94-Z*.34,D=Z*.94+py*.34;
+    const sx=(X-tendang*.25)*g.u,sy=Y*g.u*kiri;
+    return{x:g.x+sx*c-sy*sn,y:g.y+sx*sn+sy*c,z:D};
+  };
+  const muka=[];
+  BALOK.forEach(([x0,x1,y0,y1,t,w])=>{
+    const v=[];for(const px of [x0,x1])for(const py of [y0,y1])for(const pz of [-t,t])v.push(proj(px,py,pz));
+    MUKA.forEach(([i,k])=>muka.push({p:i.map(n=>v[n]),w:warnai(w,k),z:i.reduce((a,n)=>a+v[n].z,0)/4}));
+  });
+  muka.sort((a,b)=>a.z-b.z).forEach(f=>{x.beginPath();f.p.forEach((q,n)=>n?x.lineTo(q.x,q.y):x.moveTo(q.x,q.y));x.closePath();x.fillStyle=f.w;x.fill();x.strokeStyle='#00000055';x.lineWidth=1;x.stroke()});
+  return proj(1.35,-.08,0);
+}
+function tembak(){
+  const g=posisiPistol();
+  peluru.push({x:g.x+Math.cos(g.a)*g.u*1.3,y:g.y+Math.sin(g.a)*g.u*1.3,dx:Math.cos(g.a)*26,dy:Math.sin(g.a)*26});
+  tendang=1;navigator.vibrate&&navigator.vibrate(30);
+}
+function arena(){
+  if(!pistol)return;
+  while(target.length<3)target.push({x:W*(.12+Math.random()*.76),y:H*(.14+Math.random()*.4),r:Math.min(W,H)*.06,f:Math.random()*7});
+  const t=Date.now()/600;
+  target.forEach(o=>{
+    o.cx=o.x+Math.sin(t+o.f)*25;
+    ['#1d4ed8','#f8fafc','#1d4ed8','#f8fafc'].forEach((w,i)=>{x.beginPath();x.arc(o.cx,o.y,o.r*(1-i*.25),0,7);x.fillStyle=w;x.fill()});
+  });
+  x.save();x.lineCap='round';x.shadowColor='#38bdf8';x.shadowBlur=14;x.strokeStyle='#e0f2fe';x.lineWidth=6;
+  peluru.forEach(b=>{x.beginPath();x.moveTo(b.x,b.y);b.x+=b.dx;b.y+=b.dy;x.lineTo(b.x,b.y);x.stroke();
+    const i=target.findIndex(o=>Math.hypot(o.cx-b.x,o.y-b.y)<o.r+10);
+    if(i>=0){ledakan.push({x:target[i].cx,y:target[i].y,n:0});target.splice(i,1);skor++;b.mati=true}
+  });
+  peluru=peluru.filter(b=>!b.mati&&b.x>0&&b.x<W&&b.y>0&&b.y<H);
+  ledakan.forEach(l=>{l.n++;x.lineWidth=3;for(let k=0;k<10;k++){const a=k*.63,d=l.n*5;x.beginPath();x.moveTo(l.x+Math.cos(a)*d,l.y+Math.sin(a)*d);x.lineTo(l.x+Math.cos(a)*(d+12),l.y+Math.sin(a)*(d+12));x.stroke()}});
+  ledakan=ledakan.filter(l=>l.n<12);
+  x.restore();
+  const ujung=gambarPistol(posisiPistol());
+  if(tendang>.6){x.beginPath();x.arc(ujung.x,ujung.y,18,0,7);x.fillStyle='#bae6fdcc';x.fill()}
+  tendang*=.8;
+  pil('🎯 Skor: '+skor,W/2,44,'#0f172acc',15);
+}
 function ui(){
   hits=[];
   if(!menu)return;
@@ -308,7 +361,7 @@ function ui(){
   // panel melayang
   const datar=W>H,cols=datar?4:3,sel=Math.min(datar?84:110,(W-32)/cols)*skala;
   const w=win.t=='Aplikasi'?cols*sel+16:Math.min(W-24,300*skala);
-  const h=win.t=='Aplikasi'?48+Math.ceil(7/cols)*(sel*.9)+6:150;
+  const h=win.t=='Aplikasi'?48+Math.ceil(8/cols)*(sel*.9)+6:150;
   if(win.x===null){win.x=(W-w)/2;win.y=Math.max(44,(H-h)/2-20)}
   const {x:a,y:b,t}=win;
   kaca(a,b,w,h,24);text(t,a+w/2,b+22,15);text('✕',a+w-24,b+22,17);
@@ -316,9 +369,10 @@ function ui(){
   hit(a,b,w,44,()=>drag={x:cur.x-a,y:cur.y-b});
   hit(a+w-46,b,46,44,()=>{win=null;draw=false});
   if(t=='Aplikasi'){
-    [['✏️','Gambar'],['🕒','Jam'],['📷','Foto'],['🥽','VR'],['🔄','Kamera'],['🦾','Hologram'],['⚙️','Setelan']].forEach((p,i)=>
+    [['✏️','Gambar'],['🕒','Jam'],['📷','Foto'],['🥽','VR'],['🔄','Kamera'],['🦾','Hologram'],['🔫','Pistol'],['⚙️','Setelan']].forEach((p,i)=>
       tombol(p[0],p[1],a+8+sel*(i%cols+.5),b+48+sel*.9*Math.floor(i/cols)+sel*.3,sel*.56,tema,()=>{
         if(p[1]=='Hologram'){robot=!robot;mulaiRobot=Date.now()}
+        else if(p[1]=='Pistol'){pistol=!pistol;skor=0;draw=false;win=null}
         else if(p[1]=='Setelan')win=panel('Setelan');
         else open(p[1]);
       }));
@@ -353,6 +407,7 @@ function render(){
     if(q.y>H*.8&&a<W*.7&&a+lb>W*.3)halang=n;
   });
   x.drawImage(ink,0,0);
+  arena();
   if(snap){snap=false;simpan(sc.toDataURL('image/jpeg',.92))}
   ui();
   if(status)pil(status,W/2,8,'#0f172acc');
@@ -361,7 +416,7 @@ function render(){
   const down=pinch&&cur;
   if(down&&!was){
     const h=[...hits].reverse().find(h=>inside(cur,h));
-    if(h)h.fn();else if(draw)last={...cur};
+    if(h)h.fn();else if(pistol)tembak();else if(draw)last={...cur};
   }
   if(down&&drag&&win){win.x=cur.x-drag.x;win.y=cur.y-drag.y}
   if(down&&last){
@@ -391,6 +446,7 @@ view.onclick=e=>{
   const p={x:e.clientX*W/innerWidth,y:e.clientY*H/innerHeight};
   const h=[...hits].reverse().find(h=>inside(p,h));
   if(h){const old=cur;cur=p;h.fn();drag=null;cur=old}
+  else if(pistol)tembak();
 };
 if(window.Android)$('go').click();
 </script></body></html>
