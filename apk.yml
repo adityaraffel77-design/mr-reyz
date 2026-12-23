@@ -22,7 +22,7 @@ jobs:
           android {
             namespace 'com.reyz.mr'
             compileSdk 34
-            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 3; versionName '3.0' }
+            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 4; versionName '4.0' }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -54,10 +54,15 @@ jobs:
           import android.webkit.*;
           import java.util.Locale;
           public class MainActivity extends Activity {
-            WebView w; boolean hearing; TextToSpeech tts; SpeechRecognizer rec;
+            WebView w; boolean hearing, ready; String pending; TextToSpeech tts; SpeechRecognizer rec;
             protected void onCreate(Bundle b) {
               super.onCreate(b);
-              tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("id", "ID")); });
+              tts = new TextToSpeech(this, s -> {
+                if (s != TextToSpeech.SUCCESS) { note("Mesin suara HP gagal"); return; }
+                if (tts.setLanguage(new Locale("id", "ID")) < 0) note("Suara bahasa Indonesia belum ada");
+                ready = true;
+                if (pending != null) tts.speak(pending, TextToSpeech.QUEUE_FLUSH, null, "r");
+              });
               w = new WebView(this);
               w.getSettings().setJavaScriptEnabled(true);
               w.getSettings().setDomStorageEnabled(true);
@@ -75,10 +80,11 @@ jobs:
                 w.loadDataWithBaseURL("https://mr.reyz/", html, "text/html", "utf-8", null);
               } catch (Exception e) { throw new RuntimeException(e); }
             }
+            void note(String t) { runOnUiThread(() -> android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_SHORT).show()); }
             void js(String code) { w.evaluateJavascript(code, null); }
             class Bridge {
               @JavascriptInterface public boolean busy() { return hearing || tts.isSpeaking(); }
-              @JavascriptInterface public void speak(String t) { tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "r"); }
+              @JavascriptInterface public void speak(String t) { if (ready) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "r"); else pending = t; }
               @JavascriptInterface public void listen() { hearing = true; runOnUiThread(() -> startListening()); }
             }
             void startListening() {
@@ -89,9 +95,10 @@ jobs:
                 public void onResults(Bundle r) {
                   hearing = false;
                   String t = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).get(0);
+                  note("Lo: " + t);
                   js("answer(" + org.json.JSONObject.quote(t) + ")");
                 }
-                public void onError(int e) { hearing = false; }
+                public void onError(int e) { hearing = false; if (e != 6 && e != 7) note("Mikrofon error kode " + e); }
                 public void onReadyForSpeech(Bundle p) {}
                 public void onBeginningOfSpeech() {}
                 public void onRmsChanged(float v) {}
