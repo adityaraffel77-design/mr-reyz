@@ -22,7 +22,7 @@ jobs:
           android {
             namespace 'com.reyz.mr'
             compileSdk 34
-            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 2; versionName '2.0' }
+            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 3; versionName '3.0' }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -54,19 +54,22 @@ jobs:
           import android.webkit.*;
           import java.util.Locale;
           public class MainActivity extends Activity {
-            WebView w; TextToSpeech tts; SpeechRecognizer rec;
+            WebView w; boolean hearing; TextToSpeech tts; SpeechRecognizer rec;
             protected void onCreate(Bundle b) {
               super.onCreate(b);
-              requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 1);
               tts = new TextToSpeech(this, s -> { if (s == TextToSpeech.SUCCESS) tts.setLanguage(new Locale("id", "ID")); });
               w = new WebView(this);
               w.getSettings().setJavaScriptEnabled(true);
+              w.getSettings().setDomStorageEnabled(true);
               w.getSettings().setMediaPlaybackRequiresUserGesture(false);
               w.setWebChromeClient(new WebChromeClient() {
                 public void onPermissionRequest(PermissionRequest r) { r.grant(r.getResources()); }
               });
               w.addJavascriptInterface(new Bridge(), "Android");
               setContentView(w);
+              requestPermissions(new String[]{android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO}, 1);
+            }
+            public void onRequestPermissionsResult(int c, String[] p, int[] g) {
               try (java.io.InputStream in = getAssets().open("index.html")) {
                 String html = new java.util.Scanner(in, "UTF-8").useDelimiter("\\A").next();
                 w.loadDataWithBaseURL("https://mr.reyz/", html, "text/html", "utf-8", null);
@@ -74,8 +77,9 @@ jobs:
             }
             void js(String code) { w.evaluateJavascript(code, null); }
             class Bridge {
+              @JavascriptInterface public boolean busy() { return hearing || tts.isSpeaking(); }
               @JavascriptInterface public void speak(String t) { tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "r"); }
-              @JavascriptInterface public void listen() { runOnUiThread(() -> startListening()); }
+              @JavascriptInterface public void listen() { hearing = true; runOnUiThread(() -> startListening()); }
             }
             void startListening() {
               if (rec != null) rec.destroy();
@@ -83,10 +87,11 @@ jobs:
               rec = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
               rec.setRecognitionListener(new RecognitionListener() {
                 public void onResults(Bundle r) {
+                  hearing = false;
                   String t = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).get(0);
                   js("answer(" + org.json.JSONObject.quote(t) + ")");
                 }
-                public void onError(int e) { js("say('Maaf, nggak kedengaran. Kode " + e + "')"); }
+                public void onError(int e) { hearing = false; }
                 public void onReadyForSpeech(Bundle p) {}
                 public void onBeginningOfSpeech() {}
                 public void onRmsChanged(float v) {}
