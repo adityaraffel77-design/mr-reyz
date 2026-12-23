@@ -22,38 +22,60 @@ let draw=false,vr=false,win=null,color=colors[1],hits=[];
 
 let seen=[],reply='',replyEnd=0;
 const nama={person:'orang',bicycle:'sepeda',car:'mobil',motorcycle:'motor',bus:'bus',truck:'truk',cat:'kucing',dog:'anjing',bird:'burung',chicken:'ayam',backpack:'tas ransel',umbrella:'payung',handbag:'tas',suitcase:'koper',ball:'bola','sports ball':'bola',bottle:'botol','wine glass':'gelas',cup:'gelas',fork:'garpu',knife:'pisau',spoon:'sendok',bowl:'mangkuk',banana:'pisang',apple:'apel',orange:'jeruk',chair:'kursi',couch:'sofa','potted plant':'tanaman pot',bed:'kasur','dining table':'meja',toilet:'toilet',tv:'TV',laptop:'laptop',mouse:'mouse',remote:'remot',keyboard:'keyboard','cell phone':'HP',microwave:'microwave',oven:'oven',sink:'wastafel',refrigerator:'kulkas',book:'buku',clock:'jam',vase:'vas',scissors:'gunting','teddy bear':'boneka',toothbrush:'sikat gigi'};
+let menu=false,thinking=false,hearing=false,next=0,chat=[];
 function say(t){
-  reply=t;replyEnd=Date.now()+5000;
+  reply=t;replyEnd=Date.now()+5000;next=Date.now()+1500;
   if(window.Android)Android.speak(t);
   else if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='id-ID';speechSynthesis.speak(u)}
 }
 function listen(){
-  reply='Mendengarkan...';replyEnd=Date.now()+8000;
   if(window.Android)return Android.listen();
   const R=window.SpeechRecognition||window.webkitSpeechRecognition;
-  if(!R)return say('Browser ini belum bisa dengar suara');
-  const rec=new R();rec.lang='id-ID';
+  if(!R||hearing)return;
+  const rec=new R();rec.lang='id-ID';hearing=true;
   rec.onresult=e=>answer(e.results[0][0].transcript);
-  rec.onerror=()=>say('Maaf, nggak kedengaran');
+  rec.onend=()=>{hearing=false;next=Math.max(next,Date.now()+800)};
   rec.start();
 }
+const busyVoice=()=>window.Android?Android.busy():hearing||window.speechSynthesis&&speechSynthesis.speaking;
+function askKey(){
+  const k=prompt('Tempel API key Gemini (disimpan cuma di HP ini)');
+  if(k)localStorage.setItem('gk',k.trim());
+}
+function frame(){
+  if(v.readyState<2)return null;
+  const c=document.createElement('canvas');c.width=480;c.height=Math.round(480*v.videoHeight/v.videoWidth);
+  c.getContext('2d').drawImage(v,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.6).split(',')[1];
+}
+async function ai(t){
+  const key=localStorage.getItem('gk');if(!key)return say('API key belum diisi. Bilang, ganti kunci');
+  thinking=true;
+  const parts=[{text:t}],img=frame();if(img)parts.push({inline_data:{mime_type:'image/jpeg',data:img}});
+  try{
+    const res=await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent',{method:'POST',
+      headers:{'Content-Type':'application/json','x-goog-api-key':key},
+      body:JSON.stringify({system_instruction:{parts:[{text:'Kamu Jarvis, asisten suara. Jawab bahasa Indonesia santai, maksimal 3 kalimat, tanpa markdown. Gambar adalah tampilan kamera saat ini, pakai hanya kalau relevan. Waktu sekarang: '+new Date().toString()}]},contents:[...chat,{role:'user',parts}]})});
+    if(!res.ok)say(res.status==429?'Kuota gratis lagi habis, coba nanti':'AI error kode '+res.status);
+    else{
+      const out=(await res.json()).candidates?.[0]?.content?.parts?.map(p=>p.text||'').join('')||'Gue nggak bisa jawab itu';
+      chat.push({role:'user',parts:[{text:t}]},{role:'model',parts:[{text:out}]});chat=chat.slice(-10);
+      say(out);
+    }
+  }catch(e){say('Internet lagi bermasalah')}
+  thinking=false;
+}
 function answer(t){
-  t=t.toLowerCase();const has=(...k)=>k.some(w=>t.includes(w));
-  if(has('apa ini','itu apa','lihat','benda','depan')){
-    const c={};seen.forEach(o=>{const n=nama[o.class]||o.class;c[n]=(c[n]||0)+1});
-    const l=Object.entries(c).map(([n,j])=>j+' '+n);
-    say(l.length?'Di depan ada '+l.join(', '):'Belum ada benda yang gue kenali');
-  }
-  else if(has('tanggal','hari'))say(new Date().toLocaleDateString('id-ID',{weekday:'long',day:'numeric',month:'long',year:'numeric'}));
-  else if(has('jam'))say('Sekarang jam '+new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'}));
-  else if(has('hapus')){ix.clearRect(0,0,W,H);say('Gambar dihapus')}
-  else if(has('gambar')){if(!draw)open('Gambar');say('Mode gambar aktif')}
-  else if(has('foto')){open('Foto');say('Cekrek')}
-  else if(has('vr')){open('VR');say('Siap')}
-  else if(has('kamera')){open('Kamera');say('Kamera diganti')}
-  else if(has('halo','hai','jarvis'))say('Halo bos, ada yang bisa dibantu?');
-  else if(has('siapa'))say('Gue Jarvis, asisten lo');
-  else say('Gue belum ngerti. Coba tanya, apa ini');
+  const q=t.toLowerCase(),has=(...k)=>k.some(w=>q.includes(w));
+  if(has('tampilkan menu','buka menu')){menu=true;say('Siap')}
+  else if(has('tutup menu','sembunyikan menu')){menu=false;draw=false;win=null;say('Siap')}
+  else if(has('ganti kunci')){askKey();say('Oke')}
+  else if(has('hapus gambar')){ix.clearRect(0,0,W,H);say('Gambar dihapus')}
+  else if(has('mode gambar')){menu=true;if(!draw)open('Gambar');say('Mode gambar aktif')}
+  else if(has('ambil foto')){open('Foto');say('Cekrek')}
+  else if(has('mode vr')){open('VR');say('Siap')}
+  else if(has('ganti kamera')){open('Kamera');say('Kamera diganti')}
+  else ai(t);
 }
 function size(){W=sc.width=ink.width=Math.min(innerWidth,720);H=sc.height=ink.height=Math.round(W*innerHeight/innerWidth);view.width=W;view.height=H}
 addEventListener('resize',size);size();
@@ -70,7 +92,10 @@ function map(p){
 }
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
+let talking=false;
 $('go').onclick=async()=>{
+  if(!localStorage.getItem('gk'))askKey();
+  if(!talking){talking=true;say('Halo bos, gue siap');setInterval(()=>{if(!thinking&&Date.now()>next&&!busyVoice())listen()},700)}
   $('go').hidden=true;$('msg').textContent='Memuat pelacak tangan...';
   try{await camera()}catch(e){$('go').hidden=false;$('msg').textContent='Kamera gagal: '+e.name+'. Buka lewat link https.';return}
   const hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});
@@ -114,6 +139,7 @@ function open(name){
 }
 function ui(){
   hits=[];
+  if(!menu)return;
   const n=apps.length,s=Math.min(64,(W-40)/n-8),dw=n*(s+8)+8,dx=(W-dw)/2,dy=H-s-70;
   box(dx,dy,dw,s+16,20,'#0f172acc');
   apps.forEach((a,i)=>{
@@ -145,14 +171,14 @@ function render(){
   const s=Math.max(W/v.videoWidth,H/v.videoHeight)||1;
   x.drawImage(v,(W-v.videoWidth*s)/2,(H-v.videoHeight*s)/2,v.videoWidth*s,v.videoHeight*s);
   x.restore();
-  seen.forEach(o=>{
+  if(menu)seen.forEach(o=>{
     const [bx,by,bw,bh]=o.bbox,p=map({x:bx/v.videoWidth,y:by/v.videoHeight}),q=map({x:(bx+bw)/v.videoWidth,y:(by+bh)/v.videoHeight});
     const a=Math.min(p.x,q.x),n=nama[o.class]||o.class;
     x.strokeStyle='#22d3ee';x.lineWidth=2;x.strokeRect(a,p.y,Math.abs(q.x-p.x),q.y-p.y);
     box(a,Math.max(0,p.y-24),n.length*9+20,22,8,'#0e7490');text(n,a+(n.length*9+20)/2,Math.max(0,p.y-24)+11,14);
   });
   x.drawImage(ink,0,0);ui();
-  if(Date.now()<replyEnd){box(12,24,W-24,44,14,'#0f172ad9');x.font='600 15px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.fillText(reply,W/2,46,W-44)}
+  if(menu&&Date.now()<replyEnd){box(12,24,W-24,44,14,'#0f172ad9');x.font='600 15px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.fillText(reply,W/2,46,W-44)}
   const down=pinch&&cur;
   if(down&&!was){
     const h=[...hits].reverse().find(h=>inside(cur,h));
@@ -165,7 +191,7 @@ function render(){
   }
   if(!down)drag=last=null;
   was=!!down;
-  if(pts){
+  if(menu&&pts){
     x.strokeStyle='#fff';x.lineWidth=2;
     for(const f of [[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]){
       x.beginPath();f.forEach((i,n)=>n?x.lineTo(pts[i].x,pts[i].y):x.moveTo(pts[i].x,pts[i].y));x.stroke();
@@ -183,4 +209,5 @@ view.onclick=e=>{
   const h=[...hits].reverse().find(h=>inside(p,h));
   if(h){const old=cur;cur=p;h.fn();drag=null;cur=old}
 };
+if(window.Android)$('go').click();
 </script></body></html>
