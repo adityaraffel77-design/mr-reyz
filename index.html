@@ -7,11 +7,13 @@ canvas{width:100vw;height:100vh;height:100dvh;display:block}
 #go{position:fixed;inset:0;margin:auto;width:220px;height:64px;border:0;border-radius:32px;background:#fff;color:#123;font-size:18px;font-weight:700}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;text-align:center;text-shadow:0 1px 4px #000}
 </style></head><body>
-<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v4: izinkan kamera dan mikrofon.</div>
+<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v5: izinkan kamera dan mikrofon.</div>
 <video id="v" playsinline muted hidden></video>
 <script>onerror=(m,f,l)=>{document.getElementById('msg').textContent='Error: '+m+' (baris '+l+')'}</script>
 <script>
 const lib=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
+let mem=null;
+const store={get(){try{return localStorage.getItem('gk')||mem}catch(e){return mem}},set(k){mem=k;try{localStorage.setItem('gk',k)}catch(e){}}};
 const $=id=>document.getElementById(id),v=$('v'),view=$('c'),vx=view.getContext('2d');
 const sc=document.createElement('canvas'),x=sc.getContext('2d'),ink=document.createElement('canvas'),ix=ink.getContext('2d');
 const apps=[['✏️','Gambar','#e53950'],['🕒','Jam','#19b5e0'],['📷','Foto','#e0a526'],['🥽','VR','#5b4bd6'],['🔄','Kamera','#3a9d5d'],['🎙️','Jarvis','#0e7490']];
@@ -39,7 +41,7 @@ function listen(){
 const busyVoice=()=>window.Android?Android.busy():hearing||window.speechSynthesis&&speechSynthesis.speaking;
 function askKey(){
   const k=prompt('Tempel API key Gemini (disimpan cuma di HP ini)');
-  if(k)localStorage.setItem('gk',k.trim());
+  if(k)store.set(k.trim());
 }
 function frame(){
   if(v.readyState<2)return null;
@@ -48,7 +50,7 @@ function frame(){
   return c.toDataURL('image/jpeg',.6).split(',')[1];
 }
 async function ai(t){
-  const key=localStorage.getItem('gk');if(!key)return say('API key belum diisi. Bilang, ganti kunci');
+  const key=store.get();if(!key)return say('API key belum diisi. Bilang, ganti kunci');
   thinking=true;
   const parts=[{text:t}],img=frame();if(img)parts.push({inline_data:{mime_type:'image/jpeg',data:img}});
   try{
@@ -92,8 +94,10 @@ function map(p){
 const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 
 let talking=false;
+addEventListener('unhandledrejection',e=>{$('msg').textContent='Error: '+(e.reason&&e.reason.message||e.reason)});
 $('go').onclick=async()=>{
-  if(!localStorage.getItem('gk'))askKey();
+  if(window.Android&&!Android.busy){$('msg').textContent='apk.yml masih versi lama. Ganti pakai yang terbaru, lalu build ulang.';return}
+  if(!store.get())askKey();
   if(!talking){talking=true;say('Halo bos, gue siap');setInterval(()=>{if(!thinking&&Date.now()>next&&!busyVoice())listen()},700)}
   $('go').hidden=true;$('msg').textContent='Memuat pelacak tangan...';
   try{await camera()}catch(e){$('go').hidden=false;$('msg').textContent='Kamera gagal: '+e.name+'. Cek izin kamera.';return}
