@@ -7,7 +7,7 @@ canvas{width:100vw;height:100vh;height:100dvh;display:block}
 #go{position:fixed;inset:0;margin:auto;width:220px;height:64px;border:0;border-radius:32px;background:#fff;color:#123;font-size:18px;font-weight:700}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;text-align:center;text-shadow:0 1px 4px #000}
 </style></head><body>
-<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v6: izinkan kamera dan mikrofon.</div>
+<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v7: izinkan kamera dan mikrofon.</div>
 <video id="v" playsinline muted hidden></video>
 <script>onerror=(m,f,l)=>{document.getElementById('msg').textContent='Error: '+m+' (baris '+l+')'}</script>
 <script>
@@ -24,10 +24,13 @@ let draw=false,vr=false,win=null,color=colors[1],hits=[];
 let seen=[],reply='',replyEnd=0;
 const nama={person:'orang',bicycle:'sepeda',car:'mobil',motorcycle:'motor',bus:'bus',truck:'truk',cat:'kucing',dog:'anjing',bird:'burung',chicken:'ayam',backpack:'tas ransel',umbrella:'payung',handbag:'tas',suitcase:'koper',ball:'bola','sports ball':'bola',bottle:'botol','wine glass':'gelas',cup:'gelas',fork:'garpu',knife:'pisau',spoon:'sendok',bowl:'mangkuk',banana:'pisang',apple:'apel',orange:'jeruk',chair:'kursi',couch:'sofa','potted plant':'tanaman pot',bed:'kasur','dining table':'meja',toilet:'toilet',tv:'TV',laptop:'laptop',mouse:'mouse',remote:'remot',keyboard:'keyboard','cell phone':'HP',microwave:'microwave',oven:'oven',sink:'wastafel',refrigerator:'kulkas',book:'buku',clock:'jam',vase:'vas',scissors:'gunting','teddy bear':'boneka',toothbrush:'sikat gigi'};
 let menu=true,thinking=false,hearing=false,next=0,chat=[];
-function say(t){
-  reply=t;replyEnd=Date.now()+5000;next=Date.now()+1500;
-  if(window.Android)Android.speak(t);
-  else if(window.speechSynthesis){speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='id-ID';speechSynthesis.speak(u)}
+let tangan=[],snap=false,status='Memuat pendeteksi benda...';
+function say(t){reply=t;replyEnd=Date.now()+Math.min(12000,3000+t.length*60);next=Date.now()+1000}
+function teks(t){
+  x.font='700 18px system-ui';x.textAlign='center';x.textBaseline='middle';
+  const L=[''];t.split(' ').forEach(w=>{const c=(L[L.length-1]+' '+w).trim();if(L[L.length-1]&&x.measureText(c).width>W*.8)L.push(w);else L[L.length-1]=c});
+  const y=H/2-L.length*13;box(W*.06,y-12,W*.88,L.length*26+24,16,'#0f172acc');
+  x.fillStyle='#fff';L.forEach((l,i)=>x.fillText(l,W/2,y+13+i*26,W*.84));
 }
 function listen(){
   if(window.Android)return Android.listen();
@@ -73,7 +76,7 @@ function answer(t){
   else if(has('ganti kunci')){askKey();say('Oke')}
   else if(has('hapus gambar')){ix.clearRect(0,0,W,H);say('Gambar dihapus')}
   else if(has('mode gambar')){menu=true;if(!draw)open('Gambar');say('Mode gambar aktif')}
-  else if(has('ambil foto')){open('Foto');say('Cekrek')}
+  else if(has('ambil foto')){open('Foto');null}
   else if(has('mode vr')){open('VR');say('Siap')}
   else if(has('ganti kamera')){open('Kamera');say('Kamera diganti')}
   else ai(t);
@@ -105,24 +108,26 @@ $('go').onclick=async()=>{
   $('msg').textContent='';
   lib('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js').then(()=>{
   hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});
-  hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
+  hands.setOptions({maxNumHands:2,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
   hands.onResults(r=>{
     $('msg').textContent='';
-    const l=r.multiHandLandmarks&&r.multiHandLandmarks[0];
-    if(!l){pts=cur=null;pinch=false;return}
-    pts=l.map(map);
-    const k=dist(pts[4],pts[8])/dist(pts[0],pts[9]);
+    tangan=(r.multiHandLandmarks||[]).map(l=>l.map(map));
+    if(!tangan.length){pts=cur=null;pinch=false;return}
+    const rasio=p=>dist(p[4],p[8])/dist(p[0],p[9]);
+    pts=tangan.reduce((a,b)=>rasio(b)<rasio(a)?b:a);
+    const k=rasio(pts);
     pinch=pinch?k<.45:k<.28;
     const m={x:(pts[4].x+pts[8].x)/2,y:(pts[4].y+pts[8].y)/2};
-    cur=cur?{x:cur.x+(m.x-cur.x)*.5,y:cur.y+(m.y-cur.y)*.5}:m;
+    cur=cur&&dist(cur,m)<150?{x:cur.x+(m.x-cur.x)*.5,y:cur.y+(m.y-cur.y)*.5}:m;
   });
   }).catch(()=>say('Pelacak tangan gagal dimuat'));
   lib('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js').then(()=>lib('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js')).then(()=>cocoSsd.load({base:'lite_mobilenet_v2'})).then(model=>{
+    status='';
     (async function scan(){
-      try{if(v.readyState>1)seen=await model.detect(v,8,.5)}catch(e){}
+      try{if(v.readyState>1)seen=await model.detect(v,10,.35)}catch(e){}
       setTimeout(scan,700);
     })();
-  }).catch(()=>say('Pendeteksi benda gagal dimuat'));
+  }).catch(e=>status='Deteksi benda gagal: '+(e&&e.message||'cek internet'));
   (function loop(){
     if(hands&&!busy&&v.readyState>1){busy=true;hands.send({image:v}).catch(()=>{$('msg').textContent='Pelacak gagal dimuat. Cek internet.'}).finally(()=>busy=false)}
     render();requestAnimationFrame(loop);
@@ -140,8 +145,12 @@ function open(name){
   else if(name=='VR')vr=!vr;
   else if(name=='Jarvis')listen();
   else if(name=='Kamera'){face=face=='user'?'environment':'user';camera()}
-  else{const a=document.createElement('a');a.href=sc.toDataURL();a.download='foto-mr.png';a.click()}
+  else snap=true;
   if(name=='Jam')draw=false;
+}
+function simpan(url){
+  if(window.Android&&Android.save)Android.save(url.split(',')[1]);
+  else{const a=document.createElement('a');a.href=url;a.download='foto-mr.jpg';a.click();say('Foto diunduh')}
 }
 function ui(){
   hits=[];
@@ -177,14 +186,16 @@ function render(){
   const s=Math.max(W/v.videoWidth,H/v.videoHeight)||1;
   x.drawImage(v,(W-v.videoWidth*s)/2,(H-v.videoHeight*s)/2,v.videoWidth*s,v.videoHeight*s);
   x.restore();
-  if(menu)seen.forEach(o=>{
+  seen.forEach(o=>{
     const [bx,by,bw,bh]=o.bbox,p=map({x:bx/v.videoWidth,y:by/v.videoHeight}),q=map({x:(bx+bw)/v.videoWidth,y:(by+bh)/v.videoHeight});
     const a=Math.min(p.x,q.x),n=nama[o.class]||o.class;
     x.strokeStyle='#22d3ee';x.lineWidth=2;x.strokeRect(a,p.y,Math.abs(q.x-p.x),q.y-p.y);
     box(a,Math.max(0,p.y-24),n.length*9+20,22,8,'#0e7490');text(n,a+(n.length*9+20)/2,Math.max(0,p.y-24)+11,14);
   });
-  x.drawImage(ink,0,0);ui();
-  if(false){box(12,24,W-24,44,14,'#0f172ad9');x.font='600 15px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillStyle='#fff';x.fillText(reply,W/2,46,W-44)}
+  x.drawImage(ink,0,0);
+  if(snap){snap=false;simpan(sc.toDataURL('image/jpeg',.92))}
+  ui();
+  if(status)text(status,W/2,34,13);
   const down=pinch&&cur;
   if(down&&!was){
     const h=[...hits].reverse().find(h=>inside(cur,h));
@@ -199,12 +210,13 @@ function render(){
   was=!!down;
   if(menu&&pts){
     x.strokeStyle='#fff';x.lineWidth=2;
-    for(const f of [[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]){
+    for(const pts of tangan)for(const f of [[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[13,17,18,19,20],[0,17]]){
       x.beginPath();f.forEach((i,n)=>n?x.lineTo(pts[i].x,pts[i].y):x.moveTo(pts[i].x,pts[i].y));x.stroke();
     }
-    x.fillStyle='#2bff6a';pts.forEach(p=>{x.beginPath();x.arc(p.x,p.y,4,0,7);x.fill()});
+    x.fillStyle='#2bff6a';tangan.flat().forEach(p=>{x.beginPath();x.arc(p.x,p.y,4,0,7);x.fill()});
     x.beginPath();x.arc(cur.x,cur.y,pinch?8:14,0,7);x.strokeStyle=pinch?'#2bff6a':'#fff';x.lineWidth=3;x.stroke();
   }
+  if(Date.now()<replyEnd)teks(reply);
   vx.fillStyle='#000';vx.fillRect(0,0,W,H);
   if(vr){const h=H/2;vx.drawImage(sc,0,(H-h)/2,W/2,h);vx.drawImage(sc,W/2,(H-h)/2,W/2,h)}
   else vx.drawImage(sc,0,0);

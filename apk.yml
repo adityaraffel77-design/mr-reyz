@@ -22,7 +22,7 @@ jobs:
           android {
             namespace 'com.reyz.mr'
             compileSdk 34
-            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 4; versionName '4.0' }
+            defaultConfig { applicationId 'com.reyz.mr'; minSdk 26; targetSdk 34; versionCode 5; versionName '5.0' }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -81,8 +81,23 @@ jobs:
               } catch (Exception e) { throw new RuntimeException(e); }
             }
             void note(String t) { runOnUiThread(() -> android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_SHORT).show()); }
+            void js2(String code) { runOnUiThread(() -> js(code)); }
             void js(String code) { w.evaluateJavascript(code, null); }
             class Bridge {
+              @JavascriptInterface public void save(String b64) {
+                try {
+                  byte[] d = android.util.Base64.decode(b64, 0);
+                  String n = "MR-" + System.currentTimeMillis() + ".jpg";
+                  java.io.OutputStream o;
+                  if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues c = new android.content.ContentValues();
+                    c.put("_display_name", n); c.put("mime_type", "image/jpeg"); c.put("relative_path", "Pictures/MR Reyz");
+                    o = getContentResolver().openOutputStream(getContentResolver().insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, c));
+                  } else o = new java.io.FileOutputStream(new java.io.File(getExternalFilesDir("Pictures"), n));
+                  o.write(d); o.close();
+                  js2("say('Foto tersimpan di galeri')");
+                } catch (Exception e) { js2("say('Foto gagal disimpan')"); }
+              }
               @JavascriptInterface public boolean busy() { return hearing || tts.isSpeaking(); }
               @JavascriptInterface public void speak(String t) { if (ready) tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "r"); else pending = t; }
               @JavascriptInterface public void listen() { hearing = true; runOnUiThread(() -> startListening()); }
@@ -95,7 +110,6 @@ jobs:
                 public void onResults(Bundle r) {
                   hearing = false;
                   String t = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).get(0);
-                  note("Lo: " + t);
                   js("answer(" + org.json.JSONObject.quote(t) + ")");
                 }
                 public void onError(int e) { hearing = false; if (e != 6 && e != 7) note("Mikrofon error kode " + e); }
