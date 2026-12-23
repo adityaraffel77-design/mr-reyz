@@ -7,12 +7,11 @@ canvas{width:100vw;height:100vh;height:100dvh;display:block}
 #go{position:fixed;inset:0;margin:auto;width:220px;height:64px;border:0;border-radius:32px;background:#fff;color:#123;font-size:18px;font-weight:700}
 #msg{position:fixed;left:16px;right:16px;bottom:24px;color:#fff;text-align:center;text-shadow:0 1px 4px #000}
 </style></head><body>
-<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">Izinkan akses kamera, lalu tunjukin tangan lo.</div>
+<canvas id="c"></canvas><button id="go">Mulai kamera</button><div id="msg">v4: izinkan kamera dan mikrofon.</div>
 <video id="v" playsinline muted hidden></video>
-<script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>onerror=(m,f,l)=>{document.getElementById('msg').textContent='Error: '+m+' (baris '+l+')'}</script>
 <script>
+const lib=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=no;document.head.appendChild(e)});
 const $=id=>document.getElementById(id),v=$('v'),view=$('c'),vx=view.getContext('2d');
 const sc=document.createElement('canvas'),x=sc.getContext('2d'),ink=document.createElement('canvas'),ix=ink.getContext('2d');
 const apps=[['✏️','Gambar','#e53950'],['🕒','Jam','#19b5e0'],['📷','Foto','#e0a526'],['🥽','VR','#5b4bd6'],['🔄','Kamera','#3a9d5d'],['🎙️','Jarvis','#0e7490']];
@@ -97,8 +96,11 @@ $('go').onclick=async()=>{
   if(!localStorage.getItem('gk'))askKey();
   if(!talking){talking=true;say('Halo bos, gue siap');setInterval(()=>{if(!thinking&&Date.now()>next&&!busyVoice())listen()},700)}
   $('go').hidden=true;$('msg').textContent='Memuat pelacak tangan...';
-  try{await camera()}catch(e){$('go').hidden=false;$('msg').textContent='Kamera gagal: '+e.name+'. Buka lewat link https.';return}
-  const hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});
+  try{await camera()}catch(e){$('go').hidden=false;$('msg').textContent='Kamera gagal: '+e.name+'. Cek izin kamera.';return}
+  let busy=false,hands=null;
+  $('msg').textContent='';
+  lib('https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js').then(()=>{
+  hands=new Hands({locateFile:f=>'https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/'+f});
   hands.setOptions({maxNumHands:1,modelComplexity:0,minDetectionConfidence:.6,minTrackingConfidence:.5});
   hands.onResults(r=>{
     $('msg').textContent='';
@@ -110,15 +112,15 @@ $('go').onclick=async()=>{
     const m={x:(pts[4].x+pts[8].x)/2,y:(pts[4].y+pts[8].y)/2};
     cur=cur?{x:cur.x+(m.x-cur.x)*.5,y:cur.y+(m.y-cur.y)*.5}:m;
   });
-  cocoSsd.load({base:'lite_mobilenet_v2'}).then(model=>{
+  }).catch(()=>say('Pelacak tangan gagal dimuat'));
+  lib('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js').then(()=>lib('https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js')).then(()=>cocoSsd.load({base:'lite_mobilenet_v2'})).then(model=>{
     (async function scan(){
       try{if(v.readyState>1)seen=await model.detect(v,8,.5)}catch(e){}
       setTimeout(scan,700);
     })();
   }).catch(()=>say('Pendeteksi benda gagal dimuat'));
-  let busy=false;
   (function loop(){
-    if(!busy&&v.readyState>1){busy=true;hands.send({image:v}).catch(()=>{$('msg').textContent='Pelacak gagal dimuat. Cek internet.'}).finally(()=>busy=false)}
+    if(hands&&!busy&&v.readyState>1){busy=true;hands.send({image:v}).catch(()=>{$('msg').textContent='Pelacak gagal dimuat. Cek internet.'}).finally(()=>busy=false)}
     render();requestAnimationFrame(loop);
   })();
 };
